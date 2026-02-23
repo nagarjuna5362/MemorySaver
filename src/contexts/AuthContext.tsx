@@ -14,6 +14,7 @@ interface AuthContextType {
   loading: boolean;
   needsVerification: boolean;
   verificationEmail: string | null;
+  error: string | null;
   login: (user: User) => void;
   logout: () => void;
   setNeedsVerification: (email: string | null) => void;
@@ -27,6 +28,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [needsVerification, setNeedsVerificationState] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const setNeedsVerification = (email: string | null) => {
     setVerificationEmail(email);
@@ -35,6 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fUser) => {
+      setLoading(true);
       setFirebaseUser(fUser);
       
       if (fUser) {
@@ -49,22 +52,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setNeedsVerification(null);
         // Sync with backend to get local user ID and session cookie
         try {
+          setError(null);
           const res = await fetch('/api/auth/firebase-sync', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email: fUser.email, uid: fUser.uid }),
           });
-          const data = await res.json();
-          if (data.user) {
-            setUser(data.user);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.user) {
+              setUser(data.user);
+            }
+          } else {
+            console.error('Backend sync failed with status', res.status);
+            setError('Failed to synchronize with the server. Please try logging in again.');
+            await signOut(auth);
           }
         } catch (err) {
-          console.error('Backend sync failed', err);
+          console.error('Backend sync network error', err);
+          setError('Network error during server synchronization.');
+          await signOut(auth);
         }
       } else {
         setUser(null);
         // Clear backend session
-        fetch('/api/auth/logout', { method: 'POST' });
+        try {
+          await fetch('/api/auth/logout', { method: 'POST' });
+        } catch (err) {
+          // Ignore logout errors
+        }
       }
       setLoading(false);
     });
@@ -84,7 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, firebaseUser, loading, needsVerification, verificationEmail, login, logout, setNeedsVerification }}>
+    <AuthContext.Provider value={{ user, firebaseUser, loading, needsVerification, verificationEmail, error, login, logout, setNeedsVerification }}>
       {children}
     </AuthContext.Provider>
   );

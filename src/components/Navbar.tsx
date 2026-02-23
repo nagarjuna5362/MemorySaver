@@ -7,7 +7,7 @@ export default function Navbar() {
   const { user, firebaseUser, logout } = useAuth();
   const location = useLocation();
 
-  const displayName = firebaseUser?.displayName || user?.email.split('@')[0];
+  const displayName = firebaseUser?.displayName || user?.email?.split('@')[0] || 'User';
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 px-4 py-4">

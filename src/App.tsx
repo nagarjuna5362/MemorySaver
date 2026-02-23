@@ -73,7 +73,14 @@ function LandingPage() {
 }
 
 function AuthPage({ type }: { type: 'login' | 'register' }) {
-  const { user, needsVerification } = useAuth();
+  const { user, loading, needsVerification } = useAuth();
+  
+  if (loading) return (
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="w-12 h-12 border-4 border-accent-blue border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+  
   if (needsVerification) return <VerificationScreen />;
   if (user) return <Navigate to="/dashboard" />;
 

@@ -11,7 +11,8 @@ import {
   updateProfile,
   sendEmailVerification,
   signOut,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  browserPopupRedirectResolver
 } from 'firebase/auth';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -27,7 +28,9 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const { setNeedsVerification } = useAuth();
+  const { setNeedsVerification, error: syncError } = useAuth();
+
+  const displayError = error || syncError;
 
   const handleForgotPassword = async () => {
     if (!email) {
@@ -55,11 +58,15 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
       let provider;
       if (providerName === 'google') {
         provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
       } else {
         provider = new FacebookAuthProvider();
       }
-      const result = await signInWithPopup(auth, provider);
-      if (result.user && !result.user.emailVerified) {
+      
+      // Using browserPopupRedirectResolver helps with iframe/cross-origin issues
+      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      
+      if (result.user && !result.user.emailVerified && providerName !== 'google') {
         await sendEmailVerification(result.user);
         setNeedsVerification(result.user.email);
         await signOut(auth);
@@ -68,7 +75,19 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
       }
     } catch (err: any) {
       console.error(`${providerName} login error`, err);
-      setError(`${providerName} login failed. Please try again.`);
+      if (err.code === 'auth/account-exists-with-different-credential') {
+        setError('An account already exists with the same email address but different sign-in credentials. Please sign in using your original provider.');
+      } else if (err.code === 'auth/popup-closed-by-user') {
+        setError('Login window was closed. Please try again.');
+      } else if (err.code === 'auth/popup-blocked') {
+        setError('Login popup was blocked by your browser. Please allow popups for this site.');
+      } else if (err.code === 'auth/cancelled-popup-request') {
+        // Ignore
+      } else if (err.code === 'auth/network-request-failed') {
+        setError('Network error. Please check your connection.');
+      } else {
+        setError(`${providerName} authentication failed: ${err.message}`);
+      }
     } finally {
       setLoading(false);
     }
@@ -125,6 +144,12 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
       </p>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {useAuth().firebaseUser && !useAuth().user && (
+          <div className="bg-accent-blue/10 border border-accent-blue/20 p-3 rounded-xl flex items-center gap-3 mb-4">
+            <Loader2 className="animate-spin text-accent-blue" size={18} />
+            <span className="text-sm text-accent-blue font-medium">Finalizing your secure session...</span>
+          </div>
+        )}
         {type === 'register' && (
           <div className="space-y-2">
             <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Full Name</label>
@@ -182,13 +207,13 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
           )}
         </div>
 
-        {error && (
+        {displayError && (
           <motion.p 
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg border border-red-400/20"
           >
-            {error}
+            {displayError}
           </motion.p>
         )}
 
@@ -227,6 +252,7 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
 
         <div className="space-y-3">
           <button 
+            type="button"
             onClick={() => handleSocialLogin('google')}
             disabled={loading}
             className="w-full flex items-center justify-center gap-3 py-3 bg-white text-black rounded-xl hover:bg-gray-100 transition-all disabled:opacity-50 font-bold"
@@ -241,6 +267,7 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
           </button>
           
           <button 
+            type="button"
             onClick={() => handleSocialLogin('facebook')}
             disabled={loading}
             className="w-full flex items-center justify-center gap-3 py-3 bg-[#1877F2] text-white rounded-xl hover:bg-[#166fe5] transition-all disabled:opacity-50 font-bold"
