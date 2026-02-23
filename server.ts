@@ -51,6 +51,7 @@ async function startServer() {
 
   app.use(express.json());
   app.use(cookieParser());
+  app.set('trust proxy', 1);
 
   // Auth Middleware
   const authenticate = (req: any, res: any, next: any) => {
@@ -99,21 +100,32 @@ async function startServer() {
 
   app.post("/api/auth/firebase-sync", async (req, res) => {
     const { email, uid } = req.body;
-    if (!email) return res.status(400).json({ error: "Missing email" });
+    if (!email) return res.status(400).json({ error: "Missing email from Firebase" });
 
     try {
       // Check if user exists in local DB, if not create them
       let user: any = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
       if (!user) {
-        const info = db.prepare("INSERT INTO users (email, password) VALUES (?, ?)").run(email, 'FIREBASE_AUTH_USER');
-        user = { id: info.lastInsertRowid, email };
+        try {
+          const info = db.prepare("INSERT INTO users (email, password) VALUES (?, ?)").run(email, 'FIREBASE_AUTH_USER');
+          user = { id: info.lastInsertRowid, email };
+        } catch (insertErr: any) {
+          console.error('Database insert error during sync:', insertErr);
+          return res.status(500).json({ error: `Database error: ${insertErr.message}` });
+        }
       }
 
       const token = jwt.sign({ id: user.id, email: user.email, firebaseUid: uid }, JWT_SECRET);
-      res.cookie("token", token, { httpOnly: true, secure: true, sameSite: "none" });
+      res.cookie("token", token, { 
+        httpOnly: true, 
+        secure: true, 
+        sameSite: "none",
+        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      });
       res.json({ message: "Session synced", user: { id: user.id, email: user.email } });
-    } catch (err) {
-      res.status(500).json({ error: "Sync failed" });
+    } catch (err: any) {
+      console.error('General sync error:', err);
+      res.status(500).json({ error: `Sync failed: ${err.message}` });
     }
   });
 

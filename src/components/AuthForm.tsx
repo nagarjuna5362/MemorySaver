@@ -28,7 +28,7 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const { setNeedsVerification, error: syncError } = useAuth();
+  const { setNeedsVerification, error: syncError, clearSyncError } = useAuth();
 
   const displayError = error || syncError;
 
@@ -54,6 +54,7 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
   const handleSocialLogin = async (providerName: 'google' | 'facebook') => {
     setLoading(true);
     setError('');
+    clearSyncError();
     try {
       let provider;
       if (providerName === 'google') {
@@ -97,6 +98,7 @@ export default function AuthForm({ type, onSuccess }: AuthFormProps) {
     e.preventDefault();
     setLoading(true);
     setError('');
+    clearSyncError();
 
     try {
       if (type === 'login') {

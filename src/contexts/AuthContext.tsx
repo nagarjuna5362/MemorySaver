@@ -18,6 +18,7 @@ interface AuthContextType {
   login: (user: User) => void;
   logout: () => void;
   setNeedsVerification: (email: string | null) => void;
+  clearSyncError: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -41,6 +42,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(fUser);
       
       if (fUser) {
+        // If we already have a user and it matches, don't re-sync
+        if (user && user.email === fUser.email) {
+          setLoading(false);
+          return;
+        }
+
         if (!fUser.emailVerified) {
           setUser(null);
           setNeedsVerification(fUser.email);
@@ -58,19 +65,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email: fUser.email, uid: fUser.uid }),
           });
+          
+          const data = await res.json();
           if (res.ok) {
-            const data = await res.json();
             if (data.user) {
               setUser(data.user);
             }
           } else {
-            console.error('Backend sync failed with status', res.status);
-            setError('Failed to synchronize with the server. Please try logging in again.');
+            console.error('Backend sync failed:', data.error);
+            setError(data.error || 'Failed to synchronize with the server.');
             await signOut(auth);
           }
         } catch (err) {
           console.error('Backend sync network error', err);
-          setError('Network error during server synchronization.');
+          setError('Network error during server synchronization. Please check your connection.');
           await signOut(auth);
         }
       } else {
@@ -86,9 +94,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [user]); // Added user to dependencies to allow the match check
 
   const login = (userData: User) => setUser(userData);
+  const clearSyncError = () => setError(null);
   const logout = async () => {
     try {
       await signOut(auth);
@@ -100,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, firebaseUser, loading, needsVerification, verificationEmail, error, login, logout, setNeedsVerification }}>
+    <AuthContext.Provider value={{ user, firebaseUser, loading, needsVerification, verificationEmail, error, login, logout, setNeedsVerification, clearSyncError }}>
       {children}
     </AuthContext.Provider>
   );
